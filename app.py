@@ -15,7 +15,7 @@ has_gemini = "GEMINI_API_KEY" in st.secrets
 has_gsheet = "gcp_service_account" in st.secrets and "SHEET_URL" in st.secrets
 
 with st.sidebar:
-    st.header("⚙️ 雲端連線狀態")
+    st.header("⚙️ 雲端連線與賽程設定")
     if has_gemini:
         st.success("✅ AI 辨識金鑰已自動載入")
         api_key = st.secrets["GEMINI_API_KEY"]
@@ -30,9 +30,25 @@ with st.sidebar:
         sheet_url = st.text_input("貼上 Google 試算表網址")
 
     st.divider()
-    month_label = st.text_input("本月名稱（新分頁名稱）", value="116年1月(再興)")
-    month_num = st.number_input("月份數字（1~12）", min_value=1, max_value=12, value=1)
+    st.subheader("📅 本次結算賽程")
+    month_num = st.number_input("本次月份數字（1~12）", min_value=1, max_value=12, value=1)
+    course_name = st.text_input("本次球場名稱", value="再興", placeholder="例如：再興、美麗華、揚昇")
+    
+    # 自動組合本次分頁名稱（例如：一月再興、二月美麗華）
+    cn_months = {1:"一月", 2:"二月", 3:"三月", 4:"四月", 5:"五月", 6:"六月", 7:"七月", 8:"八月", 9:"九月", 10:"十月", 11:"十一月", 12:"十二月"}
+    default_tab_name = f"{cn_months.get(month_num, f'{month_num}月')}{course_name.strip()}"
+    month_label = st.text_input("本次儲存分頁名稱", value=default_tab_name)
+
+    st.divider()
+    st.subheader("⏭️ 預約下個月賽程（選填）")
+    next_course_name = st.text_input("下個月球場名稱", value="", placeholder="例如：美麗華、揚昇")
+    next_month_num = 1 if month_num == 12 else month_num + 1
+    next_tab_preview = f"{cn_months.get(next_month_num)}{next_course_name.strip()}" if next_course_name.strip() else ""
+    if next_tab_preview:
+        st.info(f"📌 結算時將同步在試算表預建下月空白分頁：**{next_tab_preview}**（已自動帶入最新差點）")
+
     if has_gsheet:
+        st.divider()
         st.link_button("📊 開啟雲端總試算表查看", sheet_url)
 
 def get_gspread_client():
@@ -82,7 +98,7 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
             try:
                 gc = get_gspread_client()
                 sh = gc.open_by_url(sheet_url)
-                # 讀取第一個分頁（即上個月的最新結算分頁）
+                # 讀取第一個分頁（即最新一場的資料分頁）
                 ws_prev = sh.get_worksheet(0)
                 all_vals = ws_prev.get_all_values()
 
@@ -91,13 +107,17 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                     row_vals = all_vals[idx]
                     if len(row_vals) >= 2 and row_vals[1].strip():
                         name = row_vals[1].strip()
+                        # 若該分頁已有結算後的「新差點」(index 7) 則抓新差點；若是預建空白分頁，則抓「原差點」(index 4)
+                        new_hcp_val = row_vals[7].strip() if len(row_vals) > 7 else ""
+                        old_hcp_val = row_vals[4].strip() if len(row_vals) > 4 else "0"
+                        current_hcp = safe_int(new_hcp_val if new_hcp_val != "" else old_hcp_val, 0)
+
                         members.append({
                             "row": idx + 1,
                             "no": row_vals[0].strip() if len(row_vals) > 0 else "",
                             "name": name,
                             "target": safe_int(row_vals[2] if len(row_vals) > 2 else "", 999),
-                            # 關鍵：直接抓取上個月結算後的「新差點」(第8欄, index 7)，若無則抓原差點(index 4)
-                            "hcp": safe_int(row_vals[7] if len(row_vals) > 7 and row_vals[7].strip() != "" else (row_vals[4] if len(row_vals) > 4 else 0), 0),
+                            "hcp": current_hcp,
                             "birth": safe_int(row_vals[18] if len(row_vals) > 18 else "", 1970),
                             "won_gross": safe_int(row_vals[20] if len(row_vals) > 20 else "", 0),
                             "birdies_total": safe_int(row_vals[21] if len(row_vals) > 21 else "", 0),
@@ -184,7 +204,7 @@ if "ai_data" in st.session_state:
                 sh = gc.open_by_url(sheet_url)
                 ws_prev = sh.get_worksheet(0)
 
-                # 複製上月分頁作為本月新分頁，並放在最前面（index=0）方便下個月自動讀取！
+                # 建立或取得本次分頁（例如：一月再興）
                 if month_label in [w.title for w in sh.worksheets()]:
                     ws = sh.worksheet(month_label)
                 else:
@@ -326,7 +346,7 @@ if "ai_data" in st.session_state:
                 else:
                     winners_list.append(("老鷹獎", "", 2000))
 
-                # 批次更新 Google 試算表本月分頁
+                # 批次更新本次分頁
                 updates = [{"range": "A1", "values": [[f"捷寶建築高爾夫球隊第17屆{month_label}例賽計分表"]]}]
                 p_dict = {p["name"]: p for p in participants}
                 for m in members:
@@ -351,6 +371,27 @@ if "ai_data" in st.session_state:
 
                 ws.batch_update(updates, value_input_option="USER_ENTERED")
 
+                # 若有填寫「下個月球場名稱」，自動預建下個月分頁（例如：二月美麗華），並置於最前面（index=0）
+                if next_tab_preview:
+                    if next_tab_preview in [w.title for w in sh.worksheets()]:
+                        ws_next = sh.worksheet(next_tab_preview)
+                    else:
+                        ws_next = ws.duplicate(insert_sheet_index=0, new_sheet_name=next_tab_preview)
+                    
+                    next_updates = [{"range": "A1", "values": [[f"捷寶建築高爾夫球隊第17屆{next_tab_preview}例賽計分表"]]}]
+                    for m in members:
+                        r = m["row"]
+                        p = p_dict.get(m["name"])
+                        next_hcp = p["new_hcp"] if p else m["hcp"]
+                        # 清空桿數、淨桿、名次、新差點、博蒂，並將本月新差點填入下月「原差點(E欄)」
+                        next_updates.append({"range": f"D{r}:H{r}", "values": [["", next_hcp, "", "", ""]]})
+                        next_updates.append({"range": f"K{r}", "values": [[""]]})
+                    for idx in range(len(winners_list)):
+                        r = 3 + idx
+                        next_updates.append({"range": f"N{r}", "values": [[""]]})
+                        next_updates.append({"range": f"Q{r}", "values": [[""]]})
+                    ws_next.batch_update(next_updates, value_input_option="USER_ENTERED")
+
                 # 同步更新財務與會費分頁
                 sheet_titles = [w.title for w in sh.worksheets()]
                 if "第17屆會費收支明細表" in sheet_titles and "會員繳納會費表" in sheet_titles:
@@ -360,7 +401,7 @@ if "ai_data" in st.session_state:
                     due_std = safe_int(ws_dues.acell("C2").value, 0)
                     dues_vals = ws_dues.get_all_values()
                     dues_updates = []
-                    col_letter = chr(ord('D') + month_num) # 1月->E, 2月->F...
+                    col_letter = chr(ord('D') + month_num)
                     for r_idx in range(4, min(25, len(dues_vals))):
                         m_name = dues_vals[r_idx][1].strip() if len(dues_vals[r_idx]) > 1 else ""
                         if m_name in paid_list:
@@ -374,7 +415,9 @@ if "ai_data" in st.session_state:
                         {"range": f"D{fin_row}:F{fin_row}", "values": [[total_prize_paid, dining_cost, misc_cost]]}
                     ], value_input_option="USER_ENTERED")
 
-                st.success(f"🎉 已成功寫回 Google 雲端試算表（新分頁：{month_label}）！本月實支獎金總計：{total_prize_paid:,} 元")
+                msg_extra = f"，並已自動預建下月分頁【{next_tab_preview}】！" if next_tab_preview else "！"
+                st.success(f"🎉 已成功寫回 Google 雲端試算表（分頁：{month_label}）{msg_extra} 本月實支獎金總計：{total_prize_paid:,} 元")
+                
                 line_msg = f"🏆【捷寶建築高爾夫球隊 {month_label} 頒獎公告】🏆\n"
                 for aw_name, w_name, pr in winners_list:
                     if w_name:
@@ -408,3 +451,4 @@ if "ai_data" in st.session_state:
 
             except Exception as e:
                 st.error(f"❌ 寫入 Google 試算表時發生錯誤：{str(e)}")
+
