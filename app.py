@@ -5,7 +5,7 @@ from google import genai
 from google.genai import errors
 from PIL import Image
 from fpdf import FPDF
-import json, io, os
+import json, io, os, traceback
 
 st.set_page_config(page_title="捷寶建築高爾夫球隊雲端統計系統", layout="wide")
 st.title("🏌️‍♂️ 捷寶建築高爾夫球隊｜雲端自動計分與財務結算系統")
@@ -34,7 +34,6 @@ with st.sidebar:
     month_num = st.number_input("本次月份數字（1~12）", min_value=1, max_value=12, value=1)
     course_name = st.text_input("本次球場名稱", value="再興", placeholder="例如：再興、美麗華、揚昇")
     
-    # 自動組合本次分頁名稱（例如：一月再興、二月美麗華）
     cn_months = {1:"一月", 2:"二月", 3:"三月", 4:"四月", 5:"五月", 6:"六月", 7:"七月", 8:"八月", 9:"九月", 10:"十月", 11:"十一月", 12:"十二月"}
     default_tab_name = f"{cn_months.get(month_num, f'{month_num}月')}{course_name.strip()}"
     month_label = st.text_input("本次儲存分頁名稱", value=default_tab_name)
@@ -75,7 +74,6 @@ def safe_int(val, default=0):
     except:
         return default
 
-# 畫面主區：只需上傳照片與輸入本月餐飲雜支
 col1, col2 = st.columns(2)
 with col1:
     st.subheader("1️⃣ 上傳本月比賽照片（免傳 Excel！）")
@@ -95,26 +93,28 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
         st.error("❌ 尚未在 Secrets 設定 Google 試算表憑證（gcp_service_account 與 SHEET_URL）。")
     else:
         with st.spinner("正在從 Google 試算表讀取最新會員差點，並進行 AI 照片判讀..."):
+            step = "連線 Google 試算表"
             try:
                 gc = get_gspread_client()
                 sh = gc.open_by_url(sheet_url)
-                # 讀取第一個分頁（即最新一場的資料分頁）
+                step = "讀取試算表第一個分頁資料"
                 ws_prev = sh.get_worksheet(0)
                 all_vals = ws_prev.get_all_values()
 
                 members = []
-                for idx in range(2, min(23, len(all_vals))):
+                # 自動偵測所有會員列（從第3列開始，直到 A 欄編號為空或非數字）
+                for idx in range(2, len(all_vals)):
                     row_vals = all_vals[idx]
-                    if len(row_vals) >= 2 and row_vals[1].strip():
-                        name = row_vals[1].strip()
-                        # 若該分頁已有結算後的「新差點」(index 7) 則抓新差點；若是預建空白分頁，則抓「原差點」(index 4)
+                    no_str = row_vals[0].strip() if len(row_vals) > 0 else ""
+                    name = row_vals[1].strip() if len(row_vals) > 1 else ""
+                    if no_str.isdigit() and name:
                         new_hcp_val = row_vals[7].strip() if len(row_vals) > 7 else ""
                         old_hcp_val = row_vals[4].strip() if len(row_vals) > 4 else "0"
                         current_hcp = safe_int(new_hcp_val if new_hcp_val != "" else old_hcp_val, 0)
 
                         members.append({
                             "row": idx + 1,
-                            "no": row_vals[0].strip() if len(row_vals) > 0 else "",
+                            "no": no_str,
                             "name": name,
                             "target": safe_int(row_vals[2] if len(row_vals) > 2 else "", 999),
                             "hcp": current_hcp,
@@ -125,6 +125,11 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                             "won_improve": safe_int(row_vals[23] if len(row_vals) > 23 else "", 0),
                         })
 
+                if not members:
+                    st.error("❌ 在試算表第一個分頁中找不到任何會員資料，請確認第一個分頁是否為例賽計分表。")
+                    st.stop()
+
+                step = "呼叫 Google Gemini AI 判讀照片"
                 client = genai.Client(api_key=api_key.strip())
                 member_names = [m["name"] for m in members]
                 prompt = f"""
@@ -157,6 +162,7 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                 if res is None:
                     raise last_err
 
+                step = "解析 AI 回傳資料"
                 raw_text = res.text.strip()
                 if raw_text.startswith("```json"):
                     raw_text = raw_text[7:]
@@ -169,14 +175,20 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                 st.session_state["members"] = members
                 st.success(f"✅ 已從雲端讀取 {len(members)} 位會員最新差點，並完成 AI 照片判讀！")
 
+            except gspread.exceptions.SpreadsheetNotFound:
+                st.error("❌ 找不到 Google 試算表：請確認 Secrets 裡的 `SHEET_URL` 網址是否正確。")
+            except gspread.exceptions.APIError as ge:
+                st.error(f"❌ Google 試算表權限或 API 錯誤（{step}）：請確認已將試算表「共用」給 `golf-bot@even-equinox-519108-c2.iam.gserviceaccount.com`（設為編輯者），且 Google Cloud 已啟用 Google Sheets API 與 Google Drive API。詳細：{repr(ge)}")
             except errors.ClientError as e:
                 err_msg = str(e)
                 if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
                     st.error("⏳ 免費額度暫時達到請求上限（429）：請等待 30 秒後再點擊一次按鈕。")
                 else:
-                    st.error(f"❌ Google API 連線錯誤：{err_msg}")
+                    st.error(f"❌ Google Gemini API 連線錯誤：{err_msg}")
             except Exception as e:
-                st.error(f"❌ 讀取或辨識發生錯誤：{str(e)}")
+                st.error(f"❌ 在【{step}】階段發生錯誤：{type(e).__name__} - {str(e)}")
+                with st.expander("點此查看詳細錯誤追蹤（提供給助理除錯用）"):
+                    st.code(traceback.format_exc())
 
 if "ai_data" in st.session_state:
     data = st.session_state["ai_data"]
@@ -204,7 +216,6 @@ if "ai_data" in st.session_state:
                 sh = gc.open_by_url(sheet_url)
                 ws_prev = sh.get_worksheet(0)
 
-                # 建立或取得本次分頁（例如：一月再興）
                 if month_label in [w.title for w in sh.worksheets()]:
                     ws = sh.worksheet(month_label)
                 else:
@@ -314,7 +325,9 @@ if "ai_data" in st.session_state:
                     w = birdie_winners[i] if i < len(birdie_winners) else ""
                     winners_list.append(("博蒂獎", w, 300))
 
-                for j_rk in [5, 10, 15]:
+                for j_rk in [5, 10, 15, 20]:
+                    if j_rk == 20 and len(participants) < 20:
+                        continue
                     w = next((p["name"] for p in participants if p["rank"] == j_rk), "")
                     winners_list.append((f"跳獎{j_rk}", w, 200))
                     if w:
@@ -346,7 +359,6 @@ if "ai_data" in st.session_state:
                 else:
                     winners_list.append(("老鷹獎", "", 2000))
 
-                # 批次更新本次分頁
                 updates = [{"range": "A1", "values": [[f"捷寶建築高爾夫球隊第17屆{month_label}例賽計分表"]]}]
                 p_dict = {p["name"]: p for p in participants}
                 for m in members:
@@ -371,7 +383,6 @@ if "ai_data" in st.session_state:
 
                 ws.batch_update(updates, value_input_option="USER_ENTERED")
 
-                # 若有填寫「下個月球場名稱」，自動預建下個月分頁（例如：二月美麗華），並置於最前面（index=0）
                 if next_tab_preview:
                     if next_tab_preview in [w.title for w in sh.worksheets()]:
                         ws_next = sh.worksheet(next_tab_preview)
@@ -383,7 +394,6 @@ if "ai_data" in st.session_state:
                         r = m["row"]
                         p = p_dict.get(m["name"])
                         next_hcp = p["new_hcp"] if p else m["hcp"]
-                        # 清空桿數、淨桿、名次、新差點、博蒂，並將本月新差點填入下月「原差點(E欄)」
                         next_updates.append({"range": f"D{r}:H{r}", "values": [["", next_hcp, "", "", ""]]})
                         next_updates.append({"range": f"K{r}", "values": [[""]]})
                     for idx in range(len(winners_list)):
@@ -392,7 +402,6 @@ if "ai_data" in st.session_state:
                         next_updates.append({"range": f"Q{r}", "values": [[""]]})
                     ws_next.batch_update(next_updates, value_input_option="USER_ENTERED")
 
-                # 同步更新財務與會費分頁
                 sheet_titles = [w.title for w in sh.worksheets()]
                 if "第17屆會費收支明細表" in sheet_titles and "會員繳納會費表" in sheet_titles:
                     ws_fin = sh.worksheet("第17屆會費收支明細表")
@@ -402,9 +411,10 @@ if "ai_data" in st.session_state:
                     dues_vals = ws_dues.get_all_values()
                     dues_updates = []
                     col_letter = chr(ord('D') + month_num)
-                    for r_idx in range(4, min(25, len(dues_vals))):
+                    for r_idx in range(4, len(dues_vals)):
+                        no_s = dues_vals[r_idx][0].strip() if len(dues_vals[r_idx]) > 0 else ""
                         m_name = dues_vals[r_idx][1].strip() if len(dues_vals[r_idx]) > 1 else ""
-                        if m_name in paid_list:
+                        if no_s.isdigit() and m_name in paid_list:
                             dues_updates.append({"range": f"{col_letter}{r_idx+1}", "values": [[due_std]]})
                     if dues_updates:
                         ws_dues.batch_update(dues_updates, value_input_option="USER_ENTERED")
@@ -450,5 +460,6 @@ if "ai_data" in st.session_state:
                 st.download_button("📥 下載本月成績與頒獎 PDF 公告", data=pdf_bytes, file_name=f"捷寶球隊_{month_label}_公告.pdf")
 
             except Exception as e:
-                st.error(f"❌ 寫入 Google 試算表時發生錯誤：{str(e)}")
-
+                st.error(f"❌ 寫入 Google 試算表時發生錯誤：{type(e).__name__} - {str(e)}")
+                with st.expander("點此查看詳細錯誤追蹤"):
+                    st.code(traceback.format_exc())
