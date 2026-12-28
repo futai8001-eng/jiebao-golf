@@ -231,122 +231,135 @@ if "ai_data" in st.session_state:
         for i in range(2):
             w = n2[i] if i < len(n2) else ""
             winners_list.append(("二近洞獎", w, 200))
-if w:
-won_names.add(w)
-for i in range(2):
-w = n3[i] if i < len(n3) else ""
-winners_list.append(("三近洞獎", w, 200))
-if w:
-won_names.add(w)
-birdie_winners = []
-for p in participants:
-avail = max(0, 10 - p["birdies_total"])
-cnt = min(p["birdie"], avail)
-for _ in range(cnt):
-birdie_winners.append(p["name"])
-won_names.add(p["name"])
-for i in range(max(3, len(birdie_winners))):
-w = birdie_winners[i] if i < len(birdie_winners) else ""
-winners_list.append(("博蒂獎", w, 300))
-for j_rk in:
-w = next((p["name"] for p in participants if p["rank"] == j_rk), "")
-winners_list.append((f"跳獎{j_rk}", w, 200))
-if w:
-won_names.add(w)
-energy_winners = []
-for p in participants:
-if p["name"] not in won_names and p["miss_streak"] >= 2:
-energy_winners.append(p["name"])
-if energy_winners:
-for ew in energy_winners:
-winners_list.append(("能量獎", ew, 300))
-else:
-winners_list.append(("能量獎", "", 300))
-imp_winners = [p["name"] for p in participants if p["gross"] <= p["target"] and p["won_improve"] == 0]
-if imp_winners:
-for iw in imp_winners:
-winners_list.append(("進步獎", iw, 1000))
-won_names.add(iw)
-else:
-winners_list.append(("進步獎", "", 1000))
-eagle_winners = [p["name"] for p in participants for _ in range(p["eagle"])]
-if eagle_winners:
-for egw in eagle_winners:
-winners_list.append(("老鷹獎", egw, 2000))
-won_names.add(egw)
-else:
-winners_list.append(("老鷹獎", "", 2000))
-p_dict = {p["name"]: p for p in participants}
-for m in members:
-r = m["row"]
-p = p_dict.get(m["name"])
-if p:
-ws.cell(r, 4, p["gross"])
-ws.cell(r, 8, p["new_hcp"])
-ws.cell(r, 11, p["birdie"] if p["birdie"] > 0 else "")
-if m["name"] == gross_champ:
-ws.cell(r, 21, 1)
-ws.cell(r, 22, min(10, m["birdies_total"] + p["birdie"]))
-if m["name"] in won_names or m["name"] in energy_winners:
-ws.cell(r, 23, 0)
-else:
-ws.cell(r, 23, m["miss_streak"] + 1)
-if m["name"] in imp_winners:
-ws.cell(r, 24, 1)
-else:
-ws.cell(r, 4, "")
-ws.cell(r, 8, m["hcp"])
-total_prize_paid = sum(pr for _, w, pr in winners_list if w)
-for idx, (aw_name, w_name, pr) in enumerate(winners_list):
-r = 3 + idx
-ws.cell(r, 13, aw_name)
-ws.cell(r, 14, w_name)
-ws.cell(r, 16, pr)
-ws.cell(r, 17, pr if w_name else "")
-if "第17屆會費收支明細表" in wb.sheetnames and "會員繳納會費表" in wb.sheetnames:
-ws_fin = wb["第17屆會費收支明細表"]
-ws_dues = wb["會員繳納會費表"]
-paid_list = [x.strip() for x in paid_members_str.split(",") if x.strip()]
-due_std = ws_dues["C2"].value or 0
-for r in range(5, 26):
-m_name = str(ws_dues.cell(r, 2).value or "").strip()
-if m_name in paid_list:
-ws_dues.cell(r, 4 + month_num, due_std)
-fin_row = 5 + month_num
-ws_fin.cell(fin_row, 2, month_label)
-ws_fin.cell(fin_row, 4, total_prize_paid)
-ws_fin.cell(fin_row, 5, dining_cost)
-ws_fin.cell(fin_row, 6, misc_cost)
-excel_out = io.BytesIO()
-wb.save(excel_out)
-excel_out.seek(0)
-st.success(f"🎉 結算完成！本月實支獎金總計：{total_prize_paid:,} 元")
-line_msg = f"🏆【捷寶建築高爾夫球隊 {month_label} 頒獎公告】🏆\n"
-for aw_name, w_name, pr in winners_list:
-if w_name:
-line_msg += f"• {aw_name}：{w_name}（{pr}元）\n"
-line_msg += "\n📉【下月差點異動】\n"
-for p in participants:
-if p["new_hcp"] != p["hcp"]:
-line_msg += f"• {p['name']}：{p['hcp']} ➔ {p['new_hcp']}\n"
-line_msg += "\n📊【全體參賽成績總覽】\n"
-for p in participants:
-line_msg += f"第{p['rank']}名 {p['name']}：總桿 {p['gross']} / 差點 {p['hcp']} / 淨桿 {p['net']}\n"
-st.text_area("📋 點擊右上角複製，可直接貼到球隊 LINE 群組：", value=line_msg, height=280)
-pdf = FPDF()
-pdf.add_page()
-font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
-if os.path.exists(font_path):
-pdf.add_font("NotoSans", "", font_path)
-pdf.set_font("NotoSans", size=14)
-else:
-pdf.set_font("Helvetica", size=14)
-pdf.cell(0, 10, f"捷寶建築高爾夫球隊 {month_label} 成績與頒獎公告", new_x="LMARGIN", new_y="NEXT", align="C")
-if os.path.exists(font_path):
-pdf.set_font("NotoSans", size=10)
-for line in line_msg.split("\n"):
-pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
-pdf_bytes = bytes(pdf.output())
+            if w:
+                won_names.add(w)
+        for i in range(2):
+            w = n3[i] if i < len(n3) else ""
+            winners_list.append(("三近洞獎", w, 200))
+            if w:
+                won_names.add(w)
+
+        birdie_winners = []
+        for p in participants:
+            avail = max(0, 10 - p["birdies_total"])
+            cnt = min(p["birdie"], avail)
+            for _ in range(cnt):
+                birdie_winners.append(p["name"])
+                won_names.add(p["name"])
+        for i in range(max(3, len(birdie_winners))):
+            w = birdie_winners[i] if i < len(birdie_winners) else ""
+            winners_list.append(("博蒂獎", w, 300))
+
+        for j_rk in [5, 10, 15]:
+            w = next((p["name"] for p in participants if p["rank"] == j_rk), "")
+            winners_list.append((f"跳獎{j_rk}", w, 200))
+            if w:
+                won_names.add(w)
+
+        energy_winners = []
+        for p in participants:
+            if p["name"] not in won_names and p["miss_streak"] >= 2:
+                energy_winners.append(p["name"])
+        if energy_winners:
+            for ew in energy_winners:
+                winners_list.append(("能量獎", ew, 300))
+        else:
+            winners_list.append(("能量獎", "", 300))
+
+        imp_winners = [p["name"] for p in participants if p["gross"] <= p["target"] and p["won_improve"] == 0]
+        if imp_winners:
+            for iw in imp_winners:
+                winners_list.append(("進步獎", iw, 1000))
+                won_names.add(iw)
+        else:
+            winners_list.append(("進步獎", "", 1000))
+
+        eagle_winners = [p["name"] for p in participants for _ in range(p["eagle"])]
+        if eagle_winners:
+            for egw in eagle_winners:
+                winners_list.append(("老鷹獎", egw, 2000))
+                won_names.add(egw)
+        else:
+            winners_list.append(("老鷹獎", "", 2000))
+
+        p_dict = {p["name"]: p for p in participants}
+        for m in members:
+            r = m["row"]
+            p = p_dict.get(m["name"])
+            if p:
+                ws.cell(r, 4, p["gross"])
+                ws.cell(r, 8, p["new_hcp"])
+                ws.cell(r, 11, p["birdie"] if p["birdie"] > 0 else "")
+                if m["name"] == gross_champ:
+                    ws.cell(r, 21, 1)
+                ws.cell(r, 22, min(10, m["birdies_total"] + p["birdie"]))
+                if m["name"] in won_names or m["name"] in energy_winners:
+                    ws.cell(r, 23, 0)
+                else:
+                    ws.cell(r, 23, m["miss_streak"] + 1)
+                if m["name"] in imp_winners:
+                    ws.cell(r, 24, 1)
+            else:
+                ws.cell(r, 4, "")
+                ws.cell(r, 8, m["hcp"])
+
+        total_prize_paid = sum(pr for _, w, pr in winners_list if w)
+        for idx, (aw_name, w_name, pr) in enumerate(winners_list):
+            r = 3 + idx
+            ws.cell(r, 13, aw_name)
+            ws.cell(r, 14, w_name)
+            ws.cell(r, 16, pr)
+            ws.cell(r, 17, pr if w_name else "")
+
+        if "第17屆會費收支明細表" in wb.sheetnames and "會員繳納會費表" in wb.sheetnames:
+            ws_fin = wb["第17屆會費收支明細表"]
+            ws_dues = wb["會員繳納會費表"]
+            paid_list = [x.strip() for x in paid_members_str.split(",") if x.strip()]
+            due_std = ws_dues["C2"].value or 0
+            for r in range(5, 26):
+                m_name = str(ws_dues.cell(r, 2).value or "").strip()
+                if m_name in paid_list:
+                    ws_dues.cell(r, 4 + month_num, due_std)
+            fin_row = 5 + month_num
+            ws_fin.cell(fin_row, 2, month_label)
+            ws_fin.cell(fin_row, 4, total_prize_paid)
+            ws_fin.cell(fin_row, 5, dining_cost)
+            ws_fin.cell(fin_row, 6, misc_cost)
+
+        excel_out = io.BytesIO()
+        wb.save(excel_out)
+        excel_out.seek(0)
+
+        st.success(f"🎉 結算完成！本月實支獎金總計：{total_prize_paid:,} 元")
+        line_msg = f"🏆【捷寶建築高爾夫球隊 {month_label} 頒獎公告】🏆\n"
+        for aw_name, w_name, pr in winners_list:
+            if w_name:
+                line_msg += f"• {aw_name}：{w_name}（{pr}元）\n"
+        line_msg += "\n📉【下月差點異動】\n"
+        for p in participants:
+            if p["new_hcp"] != p["hcp"]:
+                line_msg += f"• {p['name']}：{p['hcp']} ➔ {p['new_hcp']}\n"
+        line_msg += "\n📊【全體參賽成績總覽】\n"
+        for p in participants:
+            line_msg += f"第{p['rank']}名 {p['name']}：總桿 {p['gross']} / 差點 {p['hcp']} / 淨桿 {p['net']}\n"
+
+        st.text_area("📋 點擊右上角複製，可直接貼到球隊 LINE 群組：", value=line_msg, height=280)
+
+        pdf = FPDF()
+        pdf.add_page()
+        font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+        if os.path.exists(font_path):
+            pdf.add_font("NotoSans", "", font_path)
+            pdf.set_font("NotoSans", size=14)
+        else:
+            pdf.set_font("Helvetica", size=14)
+        pdf.cell(0, 10, f"捷寶建築高爾夫球隊 {month_label} 成績與頒獎公告", new_x="LMARGIN", new_y="NEXT", align="C")
+        if os.path.exists(font_path):
+            pdf.set_font("NotoSans", size=10)
+        for line in line_msg.split("\n"):
+            pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
+        pdf_bytes = bytes(pdf.output())
+
         d_col1, d_col2 = st.columns(2)
         with d_col1:
             st.download_button("📥 下載更新後 Excel（下月用）", data=excel_out, file_name=f"捷寶球隊_{month_label}_結算檔.xlsx")
