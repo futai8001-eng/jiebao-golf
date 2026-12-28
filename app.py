@@ -83,7 +83,7 @@ if st.button("🚀 開始 AI 判讀與成績試算", type="primary"):
 
                 res = None
                 last_err = None
-                for model_name in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]:
+                for model_name in ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-pro"]:
                     try:
                         res = client.models.generate_content(model=model_name, contents=contents)
                         break
