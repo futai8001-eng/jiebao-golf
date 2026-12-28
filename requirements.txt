@@ -4,3 +4,5 @@ openpyxl
 fpdf2
 pillow
 pandas
+gspread
+google-auth
