@@ -78,9 +78,17 @@ def safe_int(val, default=0):
     try:
         if val is None or str(val).strip() == "":
             return default
-        return int(float(str(val).replace(",", "").strip()))
+        s = str(val).replace(",", "").replace("元", "").replace("NT$", "").replace("$", "").strip()
+        return int(float(s))
     except:
         return default
+
+def find_worksheet_fuzzy(sh, keywords):
+    for w in sh.worksheets():
+        for kw in keywords:
+            if kw in w.title:
+                return w
+    return None
 
 def generate_structured_pdf(month_label, participants, members, winners_list, fin_summary):
     pdf = FPDF(orientation="P", unit="mm", format="A4")
@@ -110,7 +118,7 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
     pdf.set_fill_color(216, 243, 220)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font(fname, size=9)
-    col_w1 = [45, 50, 35, 60]
+    col_w1 = [45, 65, 35, 45]
     headers1 = ["獎項名稱", "獲獎會員", "獎金金額", "備註說明"]
     for w, h in zip(col_w1, headers1):
         pdf.cell(w, 6.5, h, border=1, align="C", fill=True)
@@ -122,7 +130,7 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
         pdf.ln()
     else:
         for aw, wn, pr in active_winners:
-            note = "限差點>20" if "三近洞" in aw else ("差點>=15順延" if "BB" in aw else "")
+            note = "差點>=15順延" if "BB" in aw else ""
             pdf.cell(col_w1[0], 6, aw, border=1, align="C")
             pdf.cell(col_w1[1], 6, wn, border=1, align="C")
             pdf.cell(col_w1[2], 6, f"{pr:,} 元", border=1, align="R")
@@ -152,7 +160,7 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
 
     fin_rows = [
         ("上期結轉餘額（含期初）", f"{fin_summary['prev_balance']:,} 元", "截至上個月之累計結餘"),
-        ("收入：本月會費入帳", f"+ {fin_summary['dues_income']:,} 元", "依雲端會費明細表自動帶入"),
+        ("收入：本月會費入帳", f"+ {fin_summary['dues_income']:,} 元", fin_summary["dues_note"]),
         ("支出(1)：餐敘金額", f"- {fin_summary['dining_cost']:,} 元", "本次球敘晚宴與餐飲費用"),
         ("支出(2)：雜支金額", f"- {fin_summary['misc_cost']:,} 元", "桿弟/旗幟/雜項支出"),
         ("支出(3)：獎金金額", f"- {fin_summary['prize_cost']:,} 元", fin_summary["prize_note"]),
@@ -267,11 +275,13 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                 client = genai.Client(api_key=api_key.strip())
                 member_names = [m["name"] for m in members]
                 prompt = f"""
-                你是捷寶建築高爾夫球隊統計官。現有會員名單為：{member_names}。
-                請判讀我提供的成績單照片與旗幟照片，並嚴格回傳純 JSON 格式（不要有 markdown 標記）：
-                1. scores: 陣列，每筆包含 name(比對會員名單，不在名單內則標記 is_guest:true), gross(18洞總桿整數), birdie(隻數), eagle(隻數), hole_in_one(隻數)。
-                2. near_pins: 物件，包含 near_1(4名), near_2(2名), near_3(2名)。
-                   【旗幟判讀重要規則】：旗面上方舊的簽名會被橫線劃掉，最下面（最底端）未被劃掉的簽名才是最終獲獎者！請忽略被劃掉的名字，只抓取最底端未被劃掉的獲獎者；若字跡潦草無法確定請寫 "待確認:猜測名字"。
+                你是捷寶建築高爾夫球隊統計官。現有 22 位正式會員名單為：{member_names}。
+                請仔細判讀我提供的成績單照片與所有旗幟照片，並嚴格回傳純 JSON 格式（不要有 markdown 標記）：
+                1. scores: 陣列，每筆包含 name(務必與上述 22 位會員名單完全一致的繁體中文姓名，若不在名單內則標記 is_guest:true), gross(18洞總桿整數), birdie(隻數), eagle(隻數), hole_in_one(隻數)。
+                2. near_pins: 物件，包含 near_1(近洞獎，最多4名), near_2(二近洞獎，最多2名), near_3(三近洞獎，最多2名)。
+                   【旗幟判讀極重要規則】：
+                   - 旗面上方舊的簽名會被橫線劃掉，**最下面（最底端）未被劃掉的簽名**才是最終獲獎者！
+                   - 請忽略被劃掉的名字，只抓取最底端未被劃掉的獲獎者，並比對上述 22 位正式會員名單確保姓名用字正確；若字跡實在無法辨識請寫 "待確認:猜測名字"。
                 3. warnings: 陣列，列出缺半場(OUT/IN)或字跡潦草需人工確認的提醒。
                 格式範例：
                 {{"scores":[{{"name":"謝孟勳","gross":83,"birdie":1,"eagle":0,"hole_in_one":0,"is_guest":false}}],"near_pins":{{"near_1":[],"near_2":[],"near_3":[]}},"warnings":[]}}
@@ -331,7 +341,7 @@ if "ai_data" in st.session_state:
     with n_col2:
         near2_str = st.text_input("二近洞獎（2名，逗號分隔）", value=",".join(data.get("near_pins", {}).get("near_2", [])))
     with n_col3:
-        near3_str = st.text_input("三近洞獎（2名，限差點>20）", value=",".join(data.get("near_pins", {}).get("near_3", [])))
+        near3_str = st.text_input("三近洞獎（2名，逗號分隔）", value=",".join(data.get("near_pins", {}).get("near_3", [])))
 
     if st.button("✅ 確認無誤，正式結算並自動寫回 Google 試算表", type="primary"):
         with st.spinner("正在結算成績、計算財務餘額並寫入 Google 試算表..."):
@@ -416,11 +426,13 @@ if "ai_data" in st.session_state:
                 if bb_winner:
                     won_names.add(bb_winner)
 
-                n1 = [x.strip() for x in near1_str.split(",") if x.strip()][:4]
-                n2 = [x.strip() for x in near2_str.split(",") if x.strip()][:2]
-                n3_raw = [x.strip() for x in near3_str.split(",") if x.strip()]
-                hcp_dict = {m["name"]: m["hcp"] for m in members}
-                n3 = [x for x in n3_raw if hcp_dict.get(x, 0) > 20][:2]
+                # 近洞、二近洞、三近洞一律不受差點限制，支援全形/半形逗號
+                def split_names(raw_s):
+                    return [x.strip() for x in str(raw_s).replace("，", ",").replace("、", ",").split(",") if x.strip()]
+
+                n1 = split_names(near1_str)[:4]
+                n2 = split_names(near2_str)[:2]
+                n3 = split_names(near3_str)[:2]
 
                 for i in range(4):
                     w = n1[i] if i < len(n1) else ""
@@ -530,21 +542,26 @@ if "ai_data" in st.session_state:
                         next_updates.append({"range": f"Q{r}", "values": [[""]]})
                     ws_next.batch_update(next_updates, value_input_option="USER_ENTERED")
 
-                # 讀取與寫入財務明細表（保留試算表內既有的會費收入加總）
-                sheet_titles = [w.title for w in sh.worksheets()]
+                # 智慧搜尋財務分頁與會費分頁
+                ws_fin = find_worksheet_fuzzy(sh, ["會費收支", "收支明細"])
+                ws_dues = find_worksheet_fuzzy(sh, ["繳納會費", "會費表"])
+
                 prev_balance = 0
                 dues_income = 0
+                dues_note = "依雲端會費明細表自動帶入"
 
-                if "第17屆會費收支明細表" in sheet_titles:
-                    ws_fin = sh.worksheet("第17屆會費收支明細表")
+                if ws_fin is not None:
                     fin_row = 5 + month_num
                     fin_vals = ws_fin.get_all_values()
                     prev_fin_idx = fin_row - 2
                     if 0 <= prev_fin_idx < len(fin_vals) and len(fin_vals[prev_fin_idx]) > 7:
                         prev_balance = safe_int(fin_vals[prev_fin_idx][7], 0)
 
-                    if "會員繳納會費表" in sheet_titles:
-                        ws_dues = sh.worksheet("會員繳納會費表")
+                    curr_fin_idx = fin_row - 1
+                    if 0 <= curr_fin_idx < len(fin_vals) and len(fin_vals[curr_fin_idx]) > 2:
+                        dues_income = safe_int(fin_vals[curr_fin_idx][2], 0)
+
+                    if dues_income == 0 and ws_dues is not None:
                         dues_vals = ws_dues.get_all_values()
                         col_idx = 3 + month_num
                         for r_idx in range(4, len(dues_vals)):
@@ -556,6 +573,9 @@ if "ai_data" in st.session_state:
                         {"range": f"B{fin_row}", "values": [[month_label]]},
                         {"range": f"D{fin_row}:F{fin_row}", "values": [[final_prize_cost, dining_cost, misc_cost]]}
                     ], value_input_option="USER_ENTERED")
+                else:
+                    dues_note = "⚠️ 尚未匯入會費收支分頁"
+                    st.warning("⚠️ 提醒：在目前連線的 Google 試算表中找不到《第17屆會費收支明細表》分頁，因此「上期結轉餘額」與「本月會費入帳」暫以 0 元計算。請確認已將財務分頁匯入同一份 Google 試算表中！")
 
                 total_expense = dining_cost + misc_cost + final_prize_cost
                 net_change = dues_income - total_expense
@@ -564,6 +584,7 @@ if "ai_data" in st.session_state:
                 fin_summary = {
                     "prev_balance": prev_balance,
                     "dues_income": dues_income,
+                    "dues_note": dues_note,
                     "prize_cost": final_prize_cost,
                     "prize_note": prize_note,
                     "dining_cost": dining_cost,
@@ -578,12 +599,13 @@ if "ai_data" in st.session_state:
 
                 # 網頁直接顯示本次各項花費與最新餘額卡片
                 st.subheader("💰 本次各項花費與球隊最新餘額")
-                m1, m2, m3, m4, m5 = st.columns(5)
+                m1, m2, m3, m4, m5, m6 = st.columns(6)
                 m1.metric("上期結轉餘額", f"{prev_balance:,} 元")
-                m2.metric("(1) 餐敘金額", f"-{dining_cost:,} 元")
-                m3.metric("(2) 雜支金額", f"-{misc_cost:,} 元")
-                m4.metric("(3) 獎金金額", f"-{final_prize_cost:,} 元")
-                m5.metric("結算後最新餘額", f"{new_balance:,} 元", delta=f"{net_change:+,} 元")
+                m2.metric("本月會費入帳", f"+{dues_income:,} 元")
+                m3.metric("(1) 餐敘金額", f"-{dining_cost:,} 元")
+                m4.metric("(2) 雜支金額", f"-{misc_cost:,} 元")
+                m5.metric("(3) 獎金金額", f"-{final_prize_cost:,} 元")
+                m6.metric("結算後最新餘額", f"{new_balance:,} 元", delta=f"{net_change:+,} 元")
 
                 # 組合 LINE 頒獎與財務公告
                 line_msg = f"🏆【捷寶建築高爾夫球隊 {month_label} 頒獎公告】🏆\n"
@@ -596,27 +618,10 @@ if "ai_data" in st.session_state:
                         line_msg += f"• {p['name']}：{p['hcp']} ➔ {p['new_hcp']}\n"
                 line_msg += "\n💰【本次各項花費及餘額說明】\n"
                 line_msg += f"• 上期結轉餘額：{prev_balance:,} 元\n"
-                if dues_income > 0:
-                    line_msg += f"• 本月會費收入：+{dues_income:,} 元\n"
+                line_msg += f"• 本月會費入帳：+{dues_income:,} 元\n"
                 line_msg += f"• (1) 餐敘金額：-{dining_cost:,} 元\n"
                 line_msg += f"• (2) 雜支金額：-{misc_cost:,} 元\n"
                 line_msg += f"• (3) 獎金金額：-{final_prize_cost:,} 元\n"
                 line_msg += f"• 結算後最新總餘額：{new_balance:,} 元\n"
                 line_msg += "\n📊【全體參賽成績總覽】\n"
                 for p in participants:
-                    line_msg += f"第{p['rank']}名 {p['name']}：總桿 {p['gross']} / 差點 {p['hcp']} / 淨桿 {p['net']}\n"
-
-                st.text_area("📋 點擊右上角複製，可直接貼到球隊 LINE 群組（含得獎名單＋花費餘額＋成績）：", value=line_msg, height=320)
-
-                pdf_bytes = generate_structured_pdf(month_label, participants, members, winners_list, fin_summary)
-                st.download_button(
-                    "📥 下載《成績總計、得獎名單與花費餘額》正式表格 PDF",
-                    data=pdf_bytes,
-                    file_name=f"捷寶球隊_{month_label}_成績與財務報表.pdf",
-                    type="primary"
-                )
-
-            except Exception as e:
-                st.error(f"❌ 寫入 Google 試算表時發生錯誤：{type(e).__name__} - {str(e)}")
-                with st.expander("點此查看詳細錯誤追蹤"):
-                    st.code(traceback.format_exc())
