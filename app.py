@@ -103,14 +103,12 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
     else:
         fname = "Helvetica"
 
-    # 標題
     pdf.set_font(fname, size=15)
     pdf.set_fill_color(27, 67, 50)
     pdf.set_text_color(255, 255, 255)
     pdf.cell(0, 11, f"捷寶建築高爾夫球隊 第17屆【{month_label}】成績總計與頒獎財務報表", new_x="LMARGIN", new_y="NEXT", align="C", fill=True)
     pdf.ln(3)
 
-    # 區塊一：得獎名單與獎金明細
     pdf.set_text_color(27, 67, 50)
     pdf.set_font(fname, size=11)
     pdf.cell(0, 7, "一、 本次球敘得獎名單與獎金明細", new_x="LMARGIN", new_y="NEXT")
@@ -144,7 +142,6 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
     pdf.cell(col_w1[3], 6.5, "", border=1, fill=True)
     pdf.ln(5)
 
-    # 區塊二：本次各項花費及財務餘額說明
     pdf.set_text_color(27, 67, 50)
     pdf.set_font(fname, size=11)
     pdf.cell(0, 7, "二、 本次各項花費與球隊結餘明細", new_x="LMARGIN", new_y="NEXT")
@@ -178,7 +175,6 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
     pdf.cell(col_w2[2], 7, "結轉下個月使用", border=1, align="L", fill=True)
     pdf.ln(6)
 
-    # 區塊三：全體會員成績總計與下月差點異動
     pdf.set_text_color(27, 67, 50)
     pdf.set_font(fname, size=11)
     pdf.cell(0, 7, "三、 全體會員成績總計與下月差點異動表", new_x="LMARGIN", new_y="NEXT")
@@ -216,7 +212,6 @@ def generate_structured_pdf(month_label, participants, members, winners_list, fi
 
     return bytes(pdf.output())
 
-# 畫面主區
 col1, col2 = st.columns(2)
 with col1:
     st.subheader("1️⃣ 上傳本月比賽照片（免傳 Excel！）")
@@ -426,7 +421,6 @@ if "ai_data" in st.session_state:
                 if bb_winner:
                     won_names.add(bb_winner)
 
-                # 近洞、二近洞、三近洞一律不受差點限制，支援全形/半形逗號
                 def split_names(raw_s):
                     return [x.strip() for x in str(raw_s).replace("，", ",").replace("、", ",").split(",") if x.strip()]
 
@@ -542,7 +536,6 @@ if "ai_data" in st.session_state:
                         next_updates.append({"range": f"Q{r}", "values": [[""]]})
                     ws_next.batch_update(next_updates, value_input_option="USER_ENTERED")
 
-                # 智慧搜尋財務分頁與會費分頁
                 ws_fin = find_worksheet_fuzzy(sh, ["會費收支", "收支明細"])
                 ws_dues = find_worksheet_fuzzy(sh, ["繳納會費", "會費表"])
 
@@ -597,7 +590,6 @@ if "ai_data" in st.session_state:
                 msg_extra = f"，並已自動預建下月分頁【{next_tab_preview}】！" if next_tab_preview else "！"
                 st.success(f"🎉 已成功寫回 Google 雲端試算表（分頁：{month_label}）{msg_extra}")
 
-                # 網頁直接顯示本次各項花費與最新餘額卡片
                 st.subheader("💰 本次各項花費與球隊最新餘額")
                 m1, m2, m3, m4, m5, m6 = st.columns(6)
                 m1.metric("上期結轉餘額", f"{prev_balance:,} 元")
@@ -607,7 +599,6 @@ if "ai_data" in st.session_state:
                 m5.metric("(3) 獎金金額", f"-{final_prize_cost:,} 元")
                 m6.metric("結算後最新餘額", f"{new_balance:,} 元", delta=f"{net_change:+,} 元")
 
-                # 組合 LINE 頒獎與財務公告
                 line_msg = f"🏆【捷寶建築高爾夫球隊 {month_label} 頒獎公告】🏆\n"
                 for aw_name, w_name, pr in winners_list:
                     if w_name:
@@ -625,3 +616,8 @@ if "ai_data" in st.session_state:
                 line_msg += f"• 結算後最新總餘額：{new_balance:,} 元\n"
                 line_msg += "\n📊【全體參賽成績總覽】\n"
                 for p in participants:
+                    line_msg += f"第{p['rank']}名 {p['name']}：總桿 {p['gross']} / 差點 {p['hcp']} / 淨桿 {p['net']}\n"
+
+                st.text_area("📋 點擊右上角複製，可直接貼到球隊 LINE 群組（含得獎名單＋花費餘額＋成績）：", value=line_msg, height=320)
+
+                pdf_b
