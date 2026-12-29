@@ -56,6 +56,15 @@ def get_gspread_client():
         "https://www.googleapis.com/auth/drive"
     ]
     creds_dict = dict(st.secrets["gcp_service_account"])
+    # 自動修正可能被網頁過濾器簡化的標準欄位，無需手動修改 Secrets
+    pid = creds_dict.get("project_id", "even-equinox-519108-c2")
+    if "https://" in str(creds_dict.get("client_email", "")):
+        creds_dict["client_email"] = f"golf-bot@{pid}.iam.gserviceaccount.com"
+    creds_dict["auth_uri"] = "https://" + "accounts.google.com/o/oauth2/auth"
+    creds_dict["token_uri"] = "https://" + "oauth2.googleapis.com/token"
+    creds_dict["auth_provider_x509_cert_url"] = "https://" + "www.googleapis.com/oauth2/v1/certs"
+    creds_dict["client_x509_cert_url"] = f"https://www.googleapis.com/robot/v1/metadata/x509/golf-bot%40{pid}.iam.gserviceaccount.com"
+
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     return gspread.authorize(creds)
 
@@ -102,7 +111,6 @@ if st.button("🚀 自動抓取雲端資料並開始 AI 判讀", type="primary")
                 all_vals = ws_prev.get_all_values()
 
                 members = []
-                # 自動偵測所有會員列（從第3列開始，直到 A 欄編號為空或非數字）
                 for idx in range(2, len(all_vals)):
                     row_vals = all_vals[idx]
                     no_str = row_vals[0].strip() if len(row_vals) > 0 else ""
